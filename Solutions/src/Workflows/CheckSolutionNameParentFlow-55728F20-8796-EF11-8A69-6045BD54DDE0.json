@@ -1,0 +1,86 @@
+{
+  "properties": {
+    "connectionReferences": {},
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        }
+      },
+      "triggers": {
+        "manual": {
+          "type": "Request",
+          "kind": "Button",
+          "inputs": {
+            "schema": {
+              "type": "object",
+              "properties": {},
+              "required": []
+            }
+          }
+        }
+      },
+      "actions": {
+        "子フローの実行": {
+          "runAfter": {},
+          "type": "Workflow",
+          "inputs": {
+            "host": {
+              "workflowReferenceName": "91eb9c69-8696-ef11-8a69-6045bd54dde0"
+            },
+            "body": {
+              "text": "@{workflow()?['tags']?['xrmWorkflowId']}"
+            }
+          },
+          "description": "workflow()?['tags']?['xrmWorkflowId']"
+        },
+        "SolutionUniqueName": {
+          "runAfter": {
+            "子フローの実行": [
+              "Succeeded"
+            ]
+          },
+          "type": "Compose",
+          "inputs": "@body('子フローの実行')?['solutionuniquename']",
+          "description": "body('子フローの実行')?['solutionuniquename']"
+        },
+        "ソリューションの表示名を選択する": {
+          "runAfter": {
+            "子フローの実行": [
+              "Succeeded"
+            ]
+          },
+          "type": "Select",
+          "inputs": {
+            "from": "@json(body('子フローの実行')?['solutions'])",
+            "select": "@concat(item()?['friendlyname'], ' ', item()?['version'])"
+          }
+        },
+        "通知の本文の例": {
+          "runAfter": {
+            "ソリューションの表示名を選択する": [
+              "Succeeded"
+            ]
+          },
+          "type": "Compose",
+          "inputs": {
+            "フロー": "@{workflow()?['tags']?['flowDisplayName']}",
+            "環境": "@{workflow()?['tags']?['environmentName']}",
+            "ソリューション": "@{join(body('ソリューションの表示名を選択する'), ', ')}",
+            "実行の詳細": "https://make.powerautomate.com/environments/@{workflow()?['tags']?['environmentName']}/flows/@{workflow()?['name']}/runs/@{workflow()?['run']?['name']}"
+          },
+          "description": "エラーの通知に入れる情報の例"
+        }
+      },
+      "outputs": {}
+    }
+  },
+  "schemaVersion": "1.0.0.0"
+}
