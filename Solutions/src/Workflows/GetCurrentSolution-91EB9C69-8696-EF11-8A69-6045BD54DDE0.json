@@ -1,0 +1,246 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_commondataserviceforapps": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "ya_sharedcommondataserviceforapps_b908e"
+        },
+        "api": {
+          "name": "shared_commondataserviceforapps"
+        }
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        }
+      },
+      "triggers": {
+        "manual": {
+          "type": "Request",
+          "kind": "Button",
+          "inputs": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "title": "ObjectId",
+                  "type": "string",
+                  "x-ms-dynamically-added": true,
+                  "description": "ソリューションを調べるフローの ID。呼び出し元のフローで workflow()?['tags']?['xrmWorkflowId'] を指定する。省略すると、このフローを調べる",
+                  "x-ms-content-hint": "TEXT"
+                }
+              },
+              "required": []
+            }
+          }
+        }
+      },
+      "actions": {
+        "GetCurrentSolution": {
+          "runAfter": {},
+          "type": "Scope",
+          "actions": {
+            "ソリューションコンポーネントを取得する": {
+              "runAfter": {},
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "ListRecords",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "entityName": "solutioncomponents",
+                  "$select": "objectid",
+                  "$expand": "solutionid",
+                  "$filter": "objectid eq '@{if(empty(triggerBody()?['text']), workflow()?['tags']?['xrmWorkflowId'], triggerBody()?['text'])}'"
+                },
+                "authentication": {
+                  "type": "Raw",
+                  "value": "@json(decodeBase64(triggerOutputs().headers['X-MS-APIM-Tokens']))['$ConnectionKey']"
+                }
+              },
+              "description": "ObjectId を含むソリューションを、ソリューションの列と一緒に取得する"
+            },
+            "既定のソリューションを除く": {
+              "runAfter": {
+                "ソリューションコンポーネントを取得する": [
+                  "Succeeded"
+                ]
+              },
+              "type": "Query",
+              "description": "すべてのコンポーネントが入る Active・Default・Basic を除く",
+              "inputs": {
+                "from": "@outputs('ソリューションコンポーネントを取得する')?['body/value']",
+                "where": "@not(contains(createArray('Active', 'Default', 'Basic'), item()?['solutionid']?['uniquename']))"
+              }
+            },
+            "列を選択する": {
+              "runAfter": {
+                "既定のソリューションを除く": [
+                  "Succeeded"
+                ]
+              },
+              "type": "Select",
+              "inputs": {
+                "from": "@body('既定のソリューションを除く')",
+                "select": {
+                  "uniquename": "@item()?['solutionid']?['uniquename']",
+                  "friendlyname": "@item()?['solutionid']?['friendlyname']",
+                  "version": "@item()?['solutionid']?['version']",
+                  "ismanaged": "@item()?['solutionid']?['ismanaged']"
+                }
+              }
+            }
+          }
+        },
+        "Power_App_またはフローに応答する": {
+          "runAfter": {
+            "GetCurrentSolution": [
+              "Succeeded"
+            ]
+          },
+          "type": "Response",
+          "kind": "PowerApp",
+          "inputs": {
+            "statusCode": 200,
+            "body": {
+              "solutionuniquename": "@{first(body('既定のソリューションを除く'))?['solutionid']?['uniquename']}",
+              "result": "@{string(coalesce(first(body('既定のソリューションを除く'))?['solutionid'], ''))}",
+              "workflow": "@{string(workflow())}",
+              "solutions": "@{string(body('列を選択する'))}",
+              "count": "@length(body('列を選択する'))",
+              "message": "@{if(empty(body('列を選択する')), '既定以外のソリューションに含まれていません。', '')}"
+            },
+            "schema": {
+              "type": "object",
+              "properties": {
+                "solutionuniquename": {
+                  "title": "solutionuniquename",
+                  "x-ms-dynamically-added": true,
+                  "type": "string"
+                },
+                "result": {
+                  "title": "result",
+                  "x-ms-dynamically-added": true,
+                  "type": "string"
+                },
+                "workflow": {
+                  "title": "workflow",
+                  "x-ms-dynamically-added": true,
+                  "type": "string"
+                },
+                "solutions": {
+                  "title": "solutions",
+                  "x-ms-dynamically-added": true,
+                  "type": "string"
+                },
+                "count": {
+                  "title": "count",
+                  "x-ms-dynamically-added": true,
+                  "type": "number"
+                },
+                "message": {
+                  "title": "message",
+                  "x-ms-dynamically-added": true,
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "失敗したときの処理": {
+          "runAfter": {
+            "GetCurrentSolution": [
+              "Failed",
+              "TimedOut"
+            ]
+          },
+          "type": "Scope",
+          "actions": {
+            "失敗を応答する": {
+              "runAfter": {},
+              "type": "Response",
+              "kind": "PowerApp",
+              "inputs": {
+                "statusCode": 400,
+                "body": {
+                  "solutionuniquename": "",
+                  "result": "",
+                  "workflow": "",
+                  "solutions": "[]",
+                  "count": 0,
+                  "message": "ソリューションを取得できませんでした。ObjectId と接続を確認してください。"
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "solutionuniquename": {
+                      "title": "solutionuniquename",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "result": {
+                      "title": "result",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "workflow": {
+                      "title": "workflow",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "solutions": {
+                      "title": "solutions",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "count": {
+                      "title": "count",
+                      "x-ms-dynamically-added": true,
+                      "type": "number"
+                    },
+                    "message": {
+                      "title": "message",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "失敗で終了する": {
+              "runAfter": {
+                "失敗を応答する": [
+                  "Succeeded",
+                  "Failed",
+                  "Skipped",
+                  "TimedOut"
+                ]
+              },
+              "type": "Terminate",
+              "inputs": {
+                "runStatus": "Failed",
+                "runError": {
+                  "message": "ソリューションを取得できませんでした。ObjectId と接続を確認してください。"
+                }
+              }
+            }
+          }
+        }
+      },
+      "outputs": {}
+    }
+  },
+  "schemaVersion": "1.0.0.0"
+}
